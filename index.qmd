@@ -1,0 +1,511 @@
+---
+title: "Bayesian Data Analysis"
+subtitle: "Is this thing healthy?"
+# For author options see : 
+# https://quarto.org/docs/authoring/front-matter.html#authors-and-affiliations
+# NB: multiple authors can be added here.
+author:
+  - name:
+      given: Joshua
+      family: Wilson Black
+    email: joshua.black@canterbury.ac.nz
+    orcid: 0000-0002-8272-5763
+    affiliation: 
+      - "Te Kāhui Roro Reo | New Zealand Institute of Language, Brain and Behaviour"
+      - "Te Whare Wānanga o Waitaha | University of Canterbury"
+format:
+  revealjs:
+    theme: [custom.scss]
+    incremental: true
+    logo: images/NZILBB-small.svg
+    template-partials:
+      - title-slide.html
+    title-slide-attributes:
+      # If you have Marsden funding, change image name to `nzilbb-uc-marsden.svg`
+      data-background-image: images/nzilbb-uc.svg
+      # First number controls the horizontal position, second controls vertical.
+      data-background-position: '50% 5%'
+      # Controls size of image relative to width of the slide.
+      data-background-size: 70%
+    embed-resources: false
+    include-in-header:
+      - text: |
+          <link rel="icon" type="image/png" sizes="32x32" href=".//images/fav.png" />
+bibliography: 
+  - grateful-refs.bib
+  - stat_workshops.bib
+editor: 
+  markdown: 
+    wrap: 72
+execute: 
+  echo: true
+knitr:
+  opts_chunk: 
+    dev: "png"
+    dev.args: 
+      bg: "transparent"
+---
+
+```{r}
+#| echo: false
+# This is a place to load packages in the background (i.e., this block won't 
+# apear on the slides because `echo` is false.)
+library(tidyverse)
+library(here)
+
+library(brms)
+library(bayesplot)
+
+theme_set(
+  theme_bw(base_size=20) +
+    theme(
+      panel.background = element_rect(fill = "transparent", colour = NA),
+      plot.background = element_rect(fill = "transparent", colour = NA),
+      legend.background = element_rect(fill = "transparent", colour = NA)
+    )
+)
+
+qb2 <- read_rds(here('data', 'session_1.rds'))
+```
+
+# Overview
+
+## Overview
+
+1. What's under the hood?
+2. A more complex [trap]{.smallcaps} F1 model
+    - Convergence and visual diagnostics
+    - Effective sample size and Rhat
+
+# What's under the hood?
+
+## Sampling the posterior
+
+- Exact mathematical descriptions of the posterior are very very hard.
+- The trick: take a lot of 'samples' from the posterior using a computer.
+    - This can be done using the prior, the model structure, and the data.
+- Take enough samples and you have an approximation to the posterior.
+- Take then in the right way, and you have a **good** approximation!
+
+::: footer
+[This lecture (click here)](https://www.youtube.com/watch?v=N_LRQUrdHag) has a really nice explanation.
+:::
+
+## 'MCMC'
+
+- [MCMC]{.red} stands for "Markov Chain Monte Carlo".
+    - [Markov Chain]{.red}: a sequence where the 
+    next state is determined _entirely by_ the current state.
+    - [Monte Carlo]{.red}: The sampling is probabilistic.
+        - Monte Carlo has a lot of casinos...
+- An MCMC 'chain' explores the posterior distribution, using a probabilistic
+method to choose where to go next.
+
+## ...as opposed to? 
+
+- 'Grid sampling': choosing a range of parameter values to sample in advance 
+(too expensive in a complex model).
+- Mathematical solutions: the calculus is too hard (unless you're planning
+to win a Fields Medal)
+
+## 'Convergence'
+
+- In Bayesian modelling, 'convergence' is a feature of MCMC **chains**. 
+- Every chain should explore the same distribution (convergence)...
+    - ...and it should be the correct distribution.
+- This is why we need _more than one_ chain.
+
+## MCMC intuition {.smaller}
+
+::: columns
+
+:::: {.column width = "70%"}
+
+- You have a bunch of little critters (at least four)
+- You send them out to wander around a hilly landscape
+- They prefer the lowlands, but will very occasionally climb
+- You keep a record of everywhere they go
+- More frequently visited places are lower
+    - Now you have an elevation map!
+- 'Lower' areas = high probability regions of the posterior
+
+::::
+
+:::: {.column width = "30%"}
+
+![](images/dog.png)
+
+::::
+
+
+
+:::
+
+# Back to [trap]{.smallcaps} F1
+
+## Let's fit a model 
+
+::: fragment
+
+```{r}
+model_formula <- F1_lob2 ~ age * gender + stopword + 
+  school_type + art_rate +
+  (1|school) + (1|part_id) + 
+  (1|word_id) + (1|following)
+```
+
+:::
+
+- `school_type` is a predictor (private/public), individual school is a random 
+intercepts.
+
+## A prior
+
+::: fragment
+```{r}
+first_prior <- c(
+  prior(student_t(3, 0, 2), class = "Intercept"),
+  prior(normal(0, 2), class = "sigma"),
+  prior(normal(0, 0.5), class = "b"),
+  prior(normal(0, 2), coef = "art_rate"),
+  prior(normal(0, 2), class = "b", coef = "stopwordTRUE"),
+  prior(normal(0, 1), class = "sd"),
+  prior(normal(0, 2), class = "sd", group = "following"),
+  prior(normal(0, 2), class = "sd", group = "word_id")
+)
+```
+
+:::
+
+## Fit via MCMC
+
+::: fragment
+
+```{r}
+#| cache: true
+#| output: false
+trap_fit_1 <- brm(
+  model_formula,  
+  data = qb2,
+  prior = first_prior,
+  cores = 4,
+  threads = 2,
+  chains = 4,
+  iter = 3000, # 1000 more than default.
+  warmup = 1000
+)
+```
+
+
+:::
+
+## Output {.smaller}
+
+::: columns
+
+:::: {.column width = "80%"}
+::::: fragment
+```
+starting worker pid=43786 on localhost:11527 at 14:42:12.022
+starting worker pid=43799 on localhost:11527 at 14:42:12.162
+starting worker pid=43812 on localhost:11527 at 14:42:12.275
+starting worker pid=43825 on localhost:11527 at 14:42:12.388
+
+SAMPLING FOR MODEL 'anon_model' NOW (CHAIN 1).
+Chain 1: 
+Chain 1: Gradient evaluation took 0.000417 seconds
+Chain 1: 1000 transitions using 10 leapfrog steps per transition would take 4.17 seconds.
+Chain 1: Adjust your expectations accordingly!
+Chain 1: 
+Chain 1: 
+Chain 1: Iteration:    1 / 3000 [  0%]  (Warmup)
+
+SAMPLING FOR MODEL 'anon_model' NOW (CHAIN 2).
+Chain 2: 
+Chain 2: Gradient evaluation took 0.000333 seconds
+Chain 2: 1000 transitions using 10 leapfrog steps per transition would take 3.33 seconds.
+Chain 2: Adjust your expectations accordingly!
+Chain 2: 
+Chain 2: 
+Chain 2: Iteration:    1 / 3000 [  0%]  (Warmup)
+
+SAMPLING FOR MODEL 'anon_model' NOW (CHAIN 3).
+Chain 3: 
+Chain 3: Gradient evaluation took 0.000465 seconds
+Chain 3: 1000 transitions using 10 leapfrog steps per transition would take 4.65 seconds.
+Chain 3: Adjust your expectations accordingly!
+Chain 3: 
+Chain 3: 
+Chain 3: Iteration:    1 / 3000 [  0%]  (Warmup)
+
+SAMPLING FOR MODEL 'anon_model' NOW (CHAIN 4).
+Chain 4: 
+Chain 4: Gradient evaluation took 0.000391 seconds
+Chain 4: 1000 transitions using 10 leapfrog steps per transition would take 3.91 seconds.
+Chain 4: Adjust your expectations accordingly!
+Chain 4: 
+Chain 4: 
+Chain 4: Iteration:    1 / 3000 [  0%]  (Warmup)
+Chain 1: Iteration:  300 / 3000 [ 10%]  (Warmup)
+Chain 3: Iteration:  300 / 3000 [ 10%]  (Warmup)
+Chain 2: Iteration:  300 / 3000 [ 10%]  (Warmup)
+Chain 4: Iteration:  300 / 3000 [ 10%]  (Warmup)
+Chain 1: Iteration:  600 / 3000 [ 20%]  (Warmup)
+Chain 2: Iteration:  600 / 3000 [ 20%]  (Warmup)
+Chain 3: Iteration:  600 / 3000 [ 20%]  (Warmup)
+Chain 4: Iteration:  600 / 3000 [ 20%]  (Warmup)
+Chain 2: Iteration:  900 / 3000 [ 30%]  (Warmup)
+Chain 1: Iteration:  900 / 3000 [ 30%]  (Warmup)
+Chain 2: Iteration: 1001 / 3000 [ 33%]  (Sampling)
+Chain 4: Iteration:  900 / 3000 [ 30%]  (Warmup)
+Chain 1: Iteration: 1001 / 3000 [ 33%]  (Sampling)
+Chain 3: Iteration:  900 / 3000 [ 30%]  (Warmup)
+Chain 4: Iteration: 1001 / 3000 [ 33%]  (Sampling)
+Chain 3: Iteration: 1001 / 3000 [ 33%]  (Sampling)
+Chain 2: Iteration: 1300 / 3000 [ 43%]  (Sampling)
+Chain 1: Iteration: 1300 / 3000 [ 43%]  (Sampling)
+Chain 4: Iteration: 1300 / 3000 [ 43%]  (Sampling)
+Chain 3: Iteration: 1300 / 3000 [ 43%]  (Sampling)
+Chain 2: Iteration: 1600 / 3000 [ 53%]  (Sampling)
+Chain 1: Iteration: 1600 / 3000 [ 53%]  (Sampling)
+Chain 4: Iteration: 1600 / 3000 [ 53%]  (Sampling)
+Chain 3: Iteration: 1600 / 3000 [ 53%]  (Sampling)
+Chain 2: Iteration: 1900 / 3000 [ 63%]  (Sampling)
+Chain 1: Iteration: 1900 / 3000 [ 63%]  (Sampling)
+Chain 4: Iteration: 1900 / 3000 [ 63%]  (Sampling)
+Chain 3: Iteration: 1900 / 3000 [ 63%]  (Sampling)
+Chain 2: Iteration: 2200 / 3000 [ 73%]  (Sampling)
+Chain 1: Iteration: 2200 / 3000 [ 73%]  (Sampling)
+Chain 4: Iteration: 2200 / 3000 [ 73%]  (Sampling)
+Chain 3: Iteration: 2200 / 3000 [ 73%]  (Sampling)
+Chain 2: Iteration: 2500 / 3000 [ 83%]  (Sampling)
+Chain 1: Iteration: 2500 / 3000 [ 83%]  (Sampling)
+Chain 4: Iteration: 2500 / 3000 [ 83%]  (Sampling)
+Chain 2: Iteration: 2800 / 3000 [ 93%]  (Sampling)
+Chain 3: Iteration: 2500 / 3000 [ 83%]  (Sampling)
+Chain 1: Iteration: 2800 / 3000 [ 93%]  (Sampling)
+Chain 2: Iteration: 3000 / 3000 [100%]  (Sampling)
+Chain 2: 
+Chain 2:  Elapsed Time: 54.204 seconds (Warm-up)
+Chain 2:                75.637 seconds (Sampling)
+Chain 2:                129.841 seconds (Total)
+Chain 2: 
+Chain 4: Iteration: 2800 / 3000 [ 93%]  (Sampling)
+Chain 3: Iteration: 2800 / 3000 [ 93%]  (Sampling)
+Chain 1: Iteration: 3000 / 3000 [100%]  (Sampling)
+Chain 1: 
+Chain 1:  Elapsed Time: 56.812 seconds (Warm-up)
+Chain 1:                77.457 seconds (Sampling)
+Chain 1:                134.269 seconds (Total)
+Chain 1: 
+Chain 4: Iteration: 3000 / 3000 [100%]  (Sampling)
+Chain 4: 
+Chain 4:  Elapsed Time: 61.326 seconds (Warm-up)
+Chain 4:                74.404 seconds (Sampling)
+Chain 4:                135.73 seconds (Total)
+Chain 4: 
+Chain 3: Iteration: 3000 / 3000 [100%]  (Sampling)
+Chain 3: 
+Chain 3:  Elapsed Time: 64.151 seconds (Warm-up)
+Chain 3:                74.591 seconds (Sampling)
+Chain 3:                138.742 seconds (Total)
+Chain 3: 
+```
+:::::
+::::
+
+:::: {.column width = "20%"}
+- 4 'workers', i.e., threads
+- 4 'chains'
+- [warmup]{.red} finetunes the MCMC algorithm
+- [sampling]{.red} is the actual exploration of the posterior
+::::
+
+:::
+
+## [Default plots]{.backlight} {background-image="images/example_default.png"}
+
+::: fragment
+```{r}
+#| eval: false
+plot(trap_fit_1)
+```
+
+:::
+
+::: columns
+
+:::: {.column .fragment .column-box width="50%"}
+- Left: histogram of posterior for coefficient
+- Right: [trace plot]{.red} of chains
+- If not a 'fuzzy worm', you have bad convergence!
+- Some more options are in `analysis.R`
+::::
+
+:::
+
+## Rhat and ESS {.smaller}
+
+::: fragment
+```{r}
+#| output-location: fragment
+summary(trap_fit_1)
+```
+:::
+
+::: {.r-stack}
+
+:::: {.fragment .fade-in-then-out}
+[Rhat]{.red}: a numerical measure of convergence (should be <= 1.01)
+::::
+
+:::: {.fragment .fade-in-then-out}
+[ESS]{.red}: 'effective sample size', i.e., how many times have your critters 
+turned up here?
+::::
+
+:::: {.fragment .fade-in-then-out}
+`Bulk_ESS`: how well sampled is the middle? (i.e. how reliable is the mean?)
+::::
+
+:::: {.fragment .fade-in-then-out}
+`Tail_ESS`: how well sampled are the tails? (i.e. how reliable are the CIs?)
+::::
+
+:::
+
+## Let's make this model unhealthy {.smaller}
+
+- Uh-oh collinearity...
+
+::: fragment
+```{r}
+qb2 <- qb2 |> 
+  mutate(
+    shmarticulation_rate = art_rate + 
+      rnorm(n=nrow(qb2), 0, 0.1)
+  )
+
+bad_model_formula <- F1_lob2 ~ age * gender + stopword + school_type + 
+  art_rate + shmarticulation_rate +
+  (1|school) + (1|part_id) + (1|word_id) + (1|following)
+```
+
+:::
+
+## Lazy and jumpy critters {auto-animate=true}
+
+::: fragment
+```{r}
+#| eval: false
+trap_fit_1 <- brm(
+  model_formula,  
+  data = qb2,
+  prior = first_prior,
+  cores = 4,
+  threads = 2,
+  chains = 4,
+  iter = 3000, # 1000 more than default.
+  warmup = 1000
+)
+```
+
+:::
+
+## Lazy and jumpy critters {auto-animate=true}
+
+```{r}
+#| output: false
+#| cache: true
+trap_fit_nasty <- brm(
+  bad_model_formula,  
+  data = qb2,
+  prior = first_prior,
+  cores = 4,
+  threads = 2,
+  chains = 4,
+  iter = 200, # lazy
+  control = list(adapt_delta = 0.5) # jumpy
+)
+```
+
+## Warnings {.smaller}
+
+::: fragment
+```
+Warning: There were 11 divergent transitions after warmup. See
+https://mc-stan.org/misc/warnings.html#divergent-transitions-after-warmup
+to find out why this is a problem and how to eliminate them.
+Warning: Examine the pairs() plot to diagnose sampling problems
+
+Warning: The largest R-hat is 1.09, indicating chains have not mixed.
+Running the chains for more iterations may help. See
+https://mc-stan.org/misc/warnings.html#r-hat
+Warning: Bulk Effective Samples Size (ESS) is too low, indicating posterior means and medians may be unreliable.
+Running the chains for more iterations may help. See
+https://mc-stan.org/misc/warnings.html#bulk-ess
+Warning: Tail Effective Samples Size (ESS) is too low, indicating posterior variances and tail quantiles may be unreliable.
+Running the chains for more iterations may help. See
+https://mc-stan.org/misc/warnings.html#tail-ess
+```
+:::
+
+## Warnings (cont. 2)
+
+- The warning messages, and website links are pretty good!
+- **Divergent transitions**: often because your critters are moving too far each
+step and missing bits of the posterior. 
+    - Typical solution: increase `adapt_delta`.
+- **ESS**: as message says, often fixed by increasing iterations.
+
+## Bad trace plot {.smaller}
+
+::: fragment 
+```{r}
+#| echo: false
+mcmc_trace(
+    trap_fit_nasty,
+    pars = "sd_following__Intercept"
+  ) +
+  scale_colour_brewer(palette = "Dark2")
+```
+:::
+
+- The chains are wandering around quite independently.
+- We'll fix this step-by-step in `analysis.R`.
+
+# Summary {.smaller}
+
+## Summary
+
+1. What's under the hood?
+    - MCMC sampling
+2. A more complex [trap]{.smallcaps} F1 model
+    - Convergence and visual diagnostics
+    - Effective sample size and Rhat
+    - What happens when we break it?
+
+## Now and next time
+
+- Download GitHub repository: <https://github.com/nzilbb/ws-bayes-4>
+- Work through `analysis.R`
+- There's a month until our next meeting
+- Let me know of any topics you really want to cover
+- I want to look at:
+    - Bayesian model comparison
+    - Bayesian variant of the model-to-PCA workflow
+    - Examples from papers, incl. how to report.
+
+# References
+
+```{r}
+#| echo: false
+grateful::nocite_references(
+  grateful::cite_packages(output = "citekeys", out.dir = here())
+)
+```
+
+
+::: refs
+
+:::
